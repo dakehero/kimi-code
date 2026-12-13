@@ -1136,6 +1136,7 @@ jobs:
           - { id: linux, label: Linux, os: ubuntu-latest, node: '', vscode: true, desktop: true }
           - { id: linux-node-lts, label: 'Linux, latest LTS Node', os: ubuntu-latest, node: 'lts/*', vscode: false, desktop: false }
           - { id: windows, label: Windows, os: windows-latest, node: '', vscode: true, desktop: true }
+          - { id: windows-arm64, label: Windows ARM64, os: windows-11-arm, node: '', vscode: false, desktop: true }
     uses: ./.github/workflows/release-artifacts.yml
     with:
       os: ${{ matrix.os }}

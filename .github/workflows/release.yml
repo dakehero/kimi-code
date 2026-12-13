@@ -216,6 +216,9 @@ jobs:
         shell: bash
         run: node scripts/merge-mac-update-yml.mjs dist-desktop-release
 
+      - name: Merge Windows updater metadata (x64 + arm64)
+        run: node scripts/merge-windows-update-yml.mjs dist-desktop-release latest
+
       - name: Upload installers to draft release
         env:
           GH_TOKEN: ${{ github.token }}

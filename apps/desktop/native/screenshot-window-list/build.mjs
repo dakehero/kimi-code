@@ -43,6 +43,7 @@ if (process.platform === 'darwin') {
     'dist/screenshot-window-list',
   ]);
 } else if (process.platform === 'win32') {
+  const arm64 = process.arch === 'arm64';
   const clArgs = [
     '/nologo',
     '/std:c++20',
@@ -51,6 +52,7 @@ if (process.platform === 'darwin') {
     '/Fodist/main.obj',
     'windows/main.cpp',
     '/link',
+    arm64 ? '/machine:arm64' : '/machine:x64',
     'user32.lib',
     'dwmapi.lib',
     'ole32.lib',
@@ -60,11 +62,11 @@ if (process.platform === 'darwin') {
   const vswhere = 'C:\\Program Files (x86)\\Microsoft Visual Studio\\Installer\\vswhere.exe';
   const probe = spawnSync(vswhere, [
     '-latest', '-products', '*',
-    '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+    '-requires', arm64 ? 'Microsoft.VisualStudio.Component.VC.Tools.ARM64' : 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
     '-property', 'installationPath',
   ], { encoding: 'utf8' });
   const installationPath = probe.error || probe.status !== 0 ? '' : probe.stdout.trim();
-  const vcvars = installationPath === '' ? null : join(installationPath, 'VC', 'Auxiliary', 'Build', 'vcvars64.bat');
+  const vcvars = installationPath === '' ? null : join(installationPath, 'VC', 'Auxiliary', 'Build', arm64 ? 'vcvarsarm64.bat' : 'vcvars64.bat');
   if (vcvars !== null && existsSync(vcvars)) {
     const script = join(dist, 'build-msvc.cmd');
     await writeFile(script, `@echo off\r\ncall "${vcvars}"\r\nif errorlevel 1 exit /b 1\r\ncl ${clArgs.join(' ')}\r\n`);

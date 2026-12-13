@@ -32,7 +32,8 @@ export function canaryVersion(tag) {
   return parsed === null ? undefined : { version, sha: parsed.commit };
 }
 
-export function assetPattern(platform) {
+export function assetPattern(platform, arch = 'x64') {
+  if (platform === 'win32' && arch === 'arm64') return '*-win-arm64.exe';
   const pattern = ASSETS[platform];
   if (pattern === undefined) throw new Error(`No Desktop release asset for ${platform}`);
   return pattern;
@@ -84,9 +85,10 @@ function downloadCanary(work, repo, artifact) {
   Object.assign(artifact, { file: release.tagName }, canaryVersion(release.tagName));
   const directory = join(work, 'download');
   rmSync(directory, { recursive: true, force: true });
-  gh(['release', 'download', release.tagName, '--pattern', assetPattern(process.platform), '--dir', directory], repo);
+  const pattern = assetPattern(process.platform, process.arch);
+  gh(['release', 'download', release.tagName, '--pattern', pattern, '--dir', directory], repo);
   const files = readdirSync(directory);
-  if (files.length !== 1) throw new Error(`${release.tagName} has ${files.length} assets matching ${assetPattern(process.platform)}`);
+  if (files.length !== 1) throw new Error(`${release.tagName} has ${files.length} assets matching ${pattern}`);
   return join(directory, files[0]);
 }
 

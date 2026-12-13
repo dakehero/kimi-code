@@ -36,6 +36,8 @@ irm https://code.kimi.com/kimi-code/install.ps1 | iex
 
 脚本会自动下载最新版本、校验 checksum，并把 `kimi` 可执行文件放到你的 `PATH` 中。
 
+在搭载 Arm 处理器的 Windows 11 设备上，PowerShell 脚本会自动选择 `win32-arm64`。如果从 [GitHub Releases](https://github.com/MoonshotAI/kimi-code/releases) 手动下载，CLI 请选择 `kimi-code-win32-arm64.zip`，Kimi Code 桌面端请选择以 `-win-arm64.exe` 结尾的安装包。桌面端自带的 Bash 通过 x64 仿真运行。
+
 ### npm 安装
 
 需要 Node.js 22.19.0 或更高版本：

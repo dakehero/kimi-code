@@ -65,6 +65,22 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('does not replace a Windows ARM64 installation with x64 on a partial update feed', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('process', { ...process, platform: 'win32', arch: 'arm64' });
+  try {
+    initAutoUpdater(mocks.restart);
+    const version = '1.0.6-canary.1';
+    const file = (arch: string) => ({ url: `binaries/${version}/KimiCodeCanary-${version}-win-${arch}.exe`, sha512: arch });
+    const info = { version, files: [file('x64')], path: file('x64').url, sha512: 'x64', releaseDate: '' };
+    expect(await updater.isUpdateSupported(info)).toBe(false);
+    expect(await updater.isUpdateSupported({ ...info, files: [file('x64'), file('arm64')] })).toBe(true);
+    expect(await updater.isUpdateSupported({ ...info, files: [] })).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 for (const region of ['mainland-cn', 'global']) {
   it(`checks the ${region} CDN automatically and manually, downloads and installs without GitHub`, async () => {
     vi.useFakeTimers();

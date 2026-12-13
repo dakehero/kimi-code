@@ -36,6 +36,8 @@ irm https://code.kimi.ai/kimi-code/install.ps1 | iex
 
 The script automatically downloads the latest release, verifies the checksum, and places the `kimi` executable on your `PATH`.
 
+On Windows 11 on Arm, the PowerShell script selects `win32-arm64`. If you download from [GitHub Releases](https://github.com/MoonshotAI/kimi-code/releases), choose `kimi-code-win32-arm64.zip` for the CLI or the installer ending in `-win-arm64.exe` for Kimi Code Desktop. The desktop app's bundled Bash runs under x64 emulation.
+
 ### npm installation
 
 Requires Node.js 22.19.0 or later:

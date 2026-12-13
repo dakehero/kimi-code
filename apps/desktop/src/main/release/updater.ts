@@ -561,6 +561,10 @@ export function initAutoUpdater(restart: UpdateRestartDeps): void {
   autoUpdater.allowDowngrade = false;
   const isSupported = autoUpdater.isUpdateSupported.bind(autoUpdater);
   autoUpdater.isUpdateSupported = (info) => {
+    if (process.platform === 'win32' && process.arch === 'arm64') {
+      const urls = info.files?.length ? info.files.map((file) => file.url) : [info.path];
+      if (urls.some(Boolean) && !urls.some((url) => /-win-arm64\.exe(?:[?#]|$)/i.test(url))) return false;
+    }
     const expectedVersionChannel = channel === 'canary' ? 'canary' : 'latest';
     return updateChannelFromVersion(info.version) === expectedVersionChannel && isSupported(info);
   };

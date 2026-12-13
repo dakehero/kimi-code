@@ -57,6 +57,8 @@ jobs:
             target: darwin-arm64
           - runner: windows-latest
             target: win32-x64
+          - runner: windows-11-arm
+            target: win32-arm64
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout native sources

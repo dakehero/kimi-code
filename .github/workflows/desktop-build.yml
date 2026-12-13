@@ -1,7 +1,7 @@
 name: Desktop build
 run-name: Build ${{ inputs.preview && 'Preview' || (inputs.canary || github.event_name == 'schedule' || (github.event_name == 'push' && github.workflow == 'Desktop build' && startsWith(github.ref, 'refs/heads/release/'))) && 'Canary' || 'Stable' }} · ${{ github.ref_name }}
 
-# 桌面端（Electron）安装包流水线：macOS arm64/x64、Windows x64、Linux x64。
+# 桌面端（Electron）安装包流水线：macOS arm64/x64、Windows x64/arm64、Linux x64。
 #
 # 需要的 secrets（Settings -> Secrets and variables -> Actions）：
 #   APPLE_CERTIFICATE_P12          base64 编码的 Developer ID Application .p12
@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       canary:
-        description: 'Kimi Code Canary 内测构建：macOS arm64、Windows x64 和 Linux x64，使用目标正式版的 Canary 版本，发布 GitHub prerelease'
+        description: 'Kimi Code Canary 内测构建：macOS arm64、Windows x64/arm64 和 Linux x64，使用目标正式版的 Canary 版本，发布 GitHub prerelease'
         required: false
         type: boolean
         default: false
@@ -32,7 +32,7 @@ on:
         type: string
         required: false
       preview:
-        description: '独立 Preview 体验包：macOS arm64 和 Windows x64，只上传 Artifact，不发布更新；与 canary 互斥'
+        description: '独立 Preview 体验包：macOS arm64 和 Windows x64/arm64，只上传 Artifact，不发布更新；与 canary 互斥'
         required: false
         type: boolean
         default: false
@@ -218,11 +218,11 @@ jobs:
             exit 1
           fi
           if [ "${{ (inputs.canary || github.event_name == 'schedule' || (github.event_name == 'push' && github.workflow == 'Desktop build' && startsWith(github.ref, 'refs/heads/release/'))) }}" = "true" ]; then
-            echo 'targets=[{"os":"macos-15","target":"darwin-arm64"},{"os":"windows-2025","target":"win32-x64"},{"os":"ubuntu-24.04","target":"linux-x64"}]' >> "$GITHUB_OUTPUT"
+            echo 'targets=[{"os":"macos-15","target":"darwin-arm64"},{"os":"windows-2025","target":"win32-x64"},{"os":"windows-11-arm","target":"win32-arm64"},{"os":"ubuntu-24.04","target":"linux-x64"}]' >> "$GITHUB_OUTPUT"
           elif [ "${{ inputs.preview }}" = "true" ]; then
-            echo 'targets=[{"os":"macos-15","target":"darwin-arm64"},{"os":"windows-2025","target":"win32-x64"}]' >> "$GITHUB_OUTPUT"
+            echo 'targets=[{"os":"macos-15","target":"darwin-arm64"},{"os":"windows-2025","target":"win32-x64"},{"os":"windows-11-arm","target":"win32-arm64"}]' >> "$GITHUB_OUTPUT"
           else
-            echo 'targets=[{"os":"macos-15","target":"darwin-arm64"},{"os":"macos-15-intel","target":"darwin-x64"},{"os":"windows-2025","target":"win32-x64"},{"os":"ubuntu-24.04","target":"linux-x64"}]' >> "$GITHUB_OUTPUT"
+            echo 'targets=[{"os":"macos-15","target":"darwin-arm64"},{"os":"macos-15-intel","target":"darwin-x64"},{"os":"windows-2025","target":"win32-x64"},{"os":"windows-11-arm","target":"win32-arm64"},{"os":"ubuntu-24.04","target":"linux-x64"}]' >> "$GITHUB_OUTPUT"
           fi
 
   package:
@@ -360,11 +360,31 @@ jobs:
         if: runner.os == 'macOS' && !inputs.preview
         run: node scripts/set-mac-update-minimum-system-version.mjs apps/desktop/dist-app
 
+      - name: Verify Windows application architecture
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $arm64 = '${{ matrix.target }}' -eq 'win32-arm64'
+          $machine = if ($arm64) { 'Arm64' } else { 'Amd64' }
+          $unpacked = if ($arm64) { 'win-arm64-unpacked' } else { 'win-unpacked' }
+          $root = Resolve-Path "apps/desktop/dist-app/$unpacked"
+          $app = Get-Item "$root/Kimi Code*.exe" -ErrorAction Stop
+          $helper = Get-Item "$root/resources/screenshot-window-list/screenshot-window-list.exe" -ErrorAction Stop
+          foreach ($file in $app, $helper) {
+            $pe = [System.Reflection.PortableExecutable.PEReader]::new($file.OpenRead())
+            try {
+              if ($pe.PEHeaders.CoffHeader.Machine.ToString() -ne $machine) { throw "Expected $machine for $file" }
+            } finally {
+              $pe.Dispose()
+            }
+          }
+          "WINDOWS_UNPACKED=$root" >> "$env:GITHUB_ENV"
+
       - name: Verify Windows Bash runtime
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $runtime = Resolve-Path "apps/desktop/dist-app/win-unpacked/resources/windows-bash"
+          $runtime = Resolve-Path "$env:WINDOWS_UNPACKED/resources/windows-bash"
           node apps/desktop/scripts/prepare-windows-bash.mjs --verify "$runtime"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $executables = Get-ChildItem "$runtime" -Recurse -Filter *.exe
@@ -379,7 +399,8 @@ jobs:
           "Windows installer size: $([math]::Round($installer.Length / 1MB, 1)) MiB" >> "$env:GITHUB_STEP_SUMMARY"
 
       - name: Bundle corresponding sources for Windows Bash
-        if: runner.os == 'Windows'
+        # Both architectures ship the same locked MSYS2 packages.
+        if: matrix.target == 'win32-x64'
         run: node apps/desktop/scripts/prepare-windows-bash.mjs --bundle-sources apps/desktop/dist-app
 
       - name: Verify Canary Linux installers
@@ -397,10 +418,18 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $exe = Get-Item "apps/desktop/dist-app/*.exe" | Select-Object -First 1
+          $arch = '${{ matrix.target }}'.Split('-')[-1]
+          $exe = Get-Item "apps/desktop/dist-app/*-win-$arch.exe" -ErrorAction Stop
           $sig = Get-AuthenticodeSignature $exe.FullName
           Write-Output "$($exe.Name): $($sig.Status) | $($sig.SignerCertificate.Subject)"
           if ($sig.Status -ne 'Valid') { throw "Windows installer signature check failed: $($sig.Status) $($sig.StatusMessage)" }
+
+      - name: Stage Windows ARM64 updater metadata separately
+        if: matrix.target == 'win32-arm64' && !inputs.preview
+        shell: pwsh
+        run: |
+          $channel = if ('${{ needs.matrix-source.outputs.canary-version }}') { 'canary' } else { 'latest' }
+          Rename-Item -LiteralPath "apps/desktop/dist-app/$channel.yml" -NewName "$channel-win-arm64.yml"
 
       - name: Rename mac updater metadata per arch (macOS)
         if: runner.os == 'macOS' && !inputs.preview
@@ -452,7 +481,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Windows Preview Bash sources
-        if: runner.os == 'Windows' && inputs.preview
+        if: runner.os == 'Windows' && inputs.preview && matrix.target == 'win32-x64'
         id: upload-preview-sources
         uses: actions/upload-artifact@v7
         with:
@@ -467,7 +496,12 @@ jobs:
         env:
           INSTALLER_URL: ${{ steps.upload-preview-exe.outputs.artifact-url }}
           SOURCES_URL: ${{ steps.upload-preview-sources.outputs.artifact-url }}
-        run: printf '\n[Download EXE (win32-x64)](%s) · [Windows Bash sources](%s)\n' "$INSTALLER_URL" "$SOURCES_URL" >> "$GITHUB_STEP_SUMMARY"
+          BUILD_TARGET: ${{ matrix.target }}
+        run: |
+          printf '\n[Download EXE (%s)](%s)\n' "$BUILD_TARGET" "$INSTALLER_URL" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$SOURCES_URL" ]; then
+            printf '\n[Windows Bash sources (x64 and arm64)](%s)\n' "$SOURCES_URL" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload release bundle
         if: ${{ !inputs.preview }}
@@ -511,6 +545,9 @@ jobs:
           pattern: ${{ needs.matrix-source.outputs.artifact-prefix }}-*
           merge-multiple: true
           path: dist-desktop-canary
+
+      - name: Merge Windows updater metadata
+        run: node scripts/merge-windows-update-yml.mjs dist-desktop-canary canary
 
       - name: Rename canary update metadata to the channel name
         # electron-builder 按 arch 产出 canary-mac-arm64.yml，electron-updater
